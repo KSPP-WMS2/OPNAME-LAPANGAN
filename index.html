@@ -88,10 +88,11 @@ button.lihat{display:block;width:100%;padding:0;border:0;background:none;cursor:
 .susun{display:grid;gap:10px}.sb{display:flex;justify-content:center;gap:10px}.sk{width:calc((100% - 20px)/3);border:1px solid var(--line);border-radius:8px;padding:10px 6px;text-align:center;display:grid;gap:4px;justify-items:center;font-size:14px;min-width:0;overflow-wrap:anywhere}.sk .row{flex-wrap:nowrap;gap:6px}
 .li{list-style:none;margin:0 0 12px;padding:0}.li li{display:flex;gap:12px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:8px 0}
 summary{cursor:pointer;color:var(--pen);font-weight:600;padding:8px 0}
+#baru{display:flex;gap:12px;align-items:center;justify-content:space-between;background:var(--hl);padding:10px 16px}
 </style></head><body>
 <header class="top"><button id="balik" hidden aria-label="Kembali ke daftar">‹</button><h1 id="judul">Opname Lapangan</h1><button id="kesetelan">Data proyek</button></header>
 <nav class="tabs" id="tabs" hidden><button data-tab="data">Data</button><button data-tab="ukur">Ukur</button><button data-tab="foto">Foto</button><button data-tab="hasil">Laporan</button></nav>
-<main id="app"></main><footer class="wm">Program Create By Ramdan<br>Business/Collab : 0856-4661-2127</footer><div id="toast" role="status"></div>
+<div id="baru" hidden><span>Versi baru aplikasi sudah siap. Data tetap aman.</span><button class="btn s" data-k="perbarui">Perbarui</button></div><main id="app"></main><footer class="wm">Program Create By Ramdan<br>Business/Collab : 0856-4661-2127<br>Versi 10</footer><div id="toast" role="status"></div>
 <script type="text/plain" id="pdfjs">/**
  * @licstart The following is the entire license notice for the
  * JavaScript code in this page
@@ -694,6 +695,7 @@ async function bukaO(id){O=naikO(await db.ambil('opname',id));FT=await db.foto(i
 const pindah=t=>{if(tab==='ukur'&&t!=='ukur'){if(revisi){aktif=revisi;revisi=null}buangKosong()}tab=t;gambarUlang();scrollTo(0,0)};
 const fokus=()=>{const e=O.mode==='bidang'||isi(O).find(t=>t.id===aktif)?.sta==null?$('#sta'):$('[data-l]');e?.focus();e?.select()};
 const K={
+  async perbarui(){await antre;location.reload()},
   async baru(){const A=(await db.semua('opname')).map(naikO).sort((a,b)=>b.ubah-a.ubah),L=A.find(o=>o.jenis==='vendor'),s=setelanItem(IT);LAIN=A.filter(x=>punyaItem(x,IT));O={id:uid(),itemId:IT.id,kode:IT.kode,item:IT.nama,mode:s.mode,metode:s.metode,bagian:s.bagian.map(b=>({id:uid(),...b})),jenis:A[0]?.jenis||'vendor',vendor:L?.vendor||'',wakil:L?.wakil||'',hadirOwner:'',hadirKons:'',tanggal:hariIni(),spasi:25,titik:[],bidang:[],catatan:'',ubah:0};FT=[];simpan();aktif=revisi=null;layar='opname';tab='data';history.pushState(1,'');gambarUlang();scrollTo(0,0)},
   async cadang(){const L=await db.semua('opname');bagi(await paket(L,true),`Cadangan Opname ${hariIni()}.pdf`)},
   async kirim(){await antre;bagi(await paket([O]),nama(`Pindahan Opname ${namaItem(O)} ${O.jenis==='vendor'?O.vendor:'Owner'} ${O.tanggal}`)+'.pdf')},
@@ -733,5 +735,9 @@ document.addEventListener('change',e=>{const x=e.target,d=x.dataset;
     if(d.f==='terima')terima(L[0]).catch(gagal);else if(d.f==='logo')kecilkan(L[0],500,true).then(u=>{S.logo[i]=u;simpanS();ulang()}).catch(gagal);else if(d.f==='ganti')gantiFoto(i,L[0]).catch(gagal);
     else{toast('Memproses '+L.length+' file...');tambahFoto(L,d.f==='coretan'?'coretan':'foto',d.f==='coretan'?null:aktif,d.f==='kamera').catch(gagal)}}});
 document.addEventListener('keydown',e=>{if(e.key!=='Enter'||!e.target.matches?.('#form input:not([type=file])'))return;e.preventDefault();const L=[...document.querySelectorAll('#form input.big')],i=L.indexOf(e.target);if(i<0)return e.target.blur();if(i<L.length-1){L[i+1].focus();L[i+1].select()}else{e.target.blur();(revisi?$('[data-k=selesairevisi]'):O.mode==='bidang'?$('[data-k=bidangbaru]'):$(O.arah===-1?'[data-k=mundur]':'[data-k=maju]')).click()}});
-(async()=>{try{DB=await buka();S=naikkan(await db.ambil('kv','setelan'));navigator.storage?.persist?.();await gambarUlang();if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(console.warn)}catch(e){app.innerHTML='<div class="msg e">Penyimpanan browser tidak bisa dibuka. Pakai Chrome atau Edge biasa, bukan mode samaran.</div>';console.error(e)}})();
+// Cek versi baru tiap aplikasi dibuka atau dimunculkan lagi. Di halaman awal langsung diperbarui, di layar lain menunggu tombol ditekan.
+function pasangUpdate(){if(!('serviceWorker'in navigator)||!location.protocol.startsWith('http'))return;const W=navigator.serviceWorker;let lama=!!W.controller,cek=0;
+  W.addEventListener('controllerchange',async()=>{if(!lama){lama=true;return}await antre;if(layar==='home'&&!document.querySelector('dialog'))return location.reload();$('#baru').hidden=false});
+  W.register('sw.js',{updateViaCache:'none'}).then(r=>{const c=()=>{if(!document.hidden&&navigator.onLine&&Date.now()-cek>15000){cek=Date.now();r.update().catch(()=>{})}};c();document.addEventListener('visibilitychange',c);addEventListener('online',c)}).catch(console.warn)}
+(async()=>{try{DB=await buka();S=naikkan(await db.ambil('kv','setelan'));navigator.storage?.persist?.();await gambarUlang();pasangUpdate()}catch(e){app.innerHTML='<div class="msg e">Penyimpanan browser tidak bisa dibuka. Pakai Chrome atau Edge biasa, bukan mode samaran.</div>';console.error(e)}})();
 </script></body></html>

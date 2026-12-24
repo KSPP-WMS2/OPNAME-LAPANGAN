@@ -199,7 +199,7 @@ function hitungBidang(o){const T=urut(o),baris=T.map(t=>({t,...luasBidang(t)}));
   return{T,seg:[],baris,total:bulat(baris.reduce((s,b)=>s+(b.vol||0),0),2),panjang:0,rata:0,lengkap:baris.every(b=>b.vol!=null)}}
 const batasSta=h=>h.T.length?[h.T[0].sta,Math.max(...h.T.map(t=>Math.max(t.sta,t.sta2??t.sta)))]:null;
 const ruas=(a,b)=>sta(a)+(b>a?' - '+sta(b):'');
-const rentangSta=h=>{if(!h.T.length)return'';if(h.G&&h.G.length>1)return h.G.length<4?'STA '+h.G.map(g=>ruas(g[0].sta,g.at(-1).sta)).join('; '):`${h.G.length} segmen, STA ${ruas(...batasSta(h))}`;return'STA '+ruas(...batasSta(h))};
+const rentangSta=h=>{if(!h.T.length)return'';if(h.G&&h.G.length>1)return h.G.length<4?'STA '+h.G.map(g=>ruas(g[0].sta,g.at(-1).sta)).join(' & '):`${h.G.length} segmen, STA ${ruas(...batasSta(h))}`;return'STA '+ruas(...batasSta(h))};
 // Segmen = rangkaian STA yang materialnya menyambung. Antar segmen tidak dihitung.
 function segmen(o){const M=new Map;for(const t of o.titik)if(t.sta!=null){const k=t.seg||'';M.has(k)?M.get(k).push(t):M.set(k,[t])}
   const G=[...M.values()];for(const g of G)g.sort((a,b)=>a.sta-b.sta);return G.sort((a,b)=>a[0].sta-b[0].sta)}
@@ -299,7 +299,9 @@ async function buatPDF(o,S,fotos){
   const F=await D.embedFont(StandardFonts.Helvetica),B=await D.embedFont(StandardFonts.HelveticaBold);
   const boleh=new Set(F.getCharacterSet()),aman=s=>[...String(s??'').replace(/[\r\n\t]+/g,' ')].map(c=>boleh.has(c.codePointAt(0))?c:'?').join('');
   const warna=h=>rgb(...[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255));
-  const PW=595.28,PH=841.89,M=42,W=PW-2*M;let P,y;const milik=[];
+  // Margin tetap (cm). Potret: kiri 1.5, lainnya 0.5. Landscape: atas 1.5, lainnya 0.5.
+  const cm=72/2.54,MR=.5*cm,MB=.5*cm;let PW,PH,M,MT,W,CX,batas,P,y;const milik=new Map;
+  function lembar(ld){[PW,PH]=ld?[841.89,595.28]:[595.28,841.89];M=(ld?.5:1.5)*cm;MT=(ld?1.5:.5)*cm;W=PW-M-MR;CX=M+W/2;batas=PH-MB-18;P=D.addPage([PW,PH]);milik.set(P,ld);y=MT}
   const lebarT=(s,z,b)=>(b?B:F).widthOfTextAtSize(aman(s),z);
   function teks(s,x,yy,{z=9,b=false,al='l',c=HITAM,m}={}){s=aman(s);if(m){while(z>5.5&&lebarT(s,z,b)>m)z-=.25;while(s.length>1&&lebarT(s,z,b)>m)s=s.slice(0,-1)}
     const w=lebarT(s,z,b);P.drawText(s,{x:al==='c'?x-w/2:al==='r'?x-w:x,y:PH-yy,size:z,font:b?B:F,color:warna(c)})}
@@ -314,19 +316,15 @@ async function buatPDF(o,S,fotos){
   const h=hitung(o),T=h.T,rentang=rentangSta(h)||'-',bd=o.mode==='bidang',NI=namaItem(o),LW=o.jenis==='vendor'?o.vendor:'Opname dengan owner';
   const muat=(im,w,hh)=>{const k=Math.min(w/im.width,hh/im.height);return[im.width*k,im.height*k]};
   const taruh=(im,x,yy,w,hh)=>{const[a,b]=muat(im,w,hh);P.drawImage(im,{x:x+(w-a)/2,y:PH-yy-hh+(hh-b)/2,width:a,height:b})};
-  const logo=[];for(const l of S.logo)logo.push(l?await(l.startsWith('data:image/png')?D.embedPng(l):D.embedJpg(l)):null);
-  function hal(judul){P=D.addPage([PW,PH]);milik.push(P);y=M;
-    teks(judul,M,y+8,{z:12,b:true});teks([NI,LW].filter(Boolean).join(' / '),PW-M,y+3,{z:8,al:'r',m:270});teks(`${rentang}, ${tgl(o.tanggal)}`,PW-M,y+13,{z:8,al:'r',c:'#566079',m:300});
-    garis(M,y+19,PW-M,y+19,1.2,HITAM);y+=34}
-  const batas=PH-M-16;
+  const logo=[];for(const l of S.logo)logo.push(l?await D.embedPng((await muatLogo(l)).toDataURL('image/png')):null);
+  function hal(judul,ld=false){lembar(ld);y+=4;
+    teks(judul,M,y+8,{z:12,b:true});teks([NI,LW].filter(Boolean).join(' / '),PW-MR,y+3,{z:8,al:'r',m:270});teks(`${rentang}, ${tgl(o.tanggal)}`,PW-MR,y+13,{z:8,al:'r',c:'#566079',m:300});
+    garis(M,y+19,PW-MR,y+19,1.2,HITAM);y+=34}
   // --- Halaman 1: ringkasan + tanda tangan
-  P=D.addPage([PW,PH]);milik.push(P);y=M;
-  const kh=62;kotak(M,y,W,kh,null,HITAM,1);const ki=logo.slice(0,1).filter(Boolean),ka=logo.slice(1).filter(Boolean);
-  ki.forEach((l,i)=>taruh(l,M+8+i*62,y+7,56,kh-14));ka.forEach((l,i)=>taruh(l,PW-M-64-(ka.length-1-i)*62,y+7,56,kh-14));
-  const sisi=Math.max(ki.length,ka.length)*62+14,kop=[[S.proyek,11,true],[S.prov,9,false],[S.pj,10,true]].filter(k=>k[0]);
-  let ky=y+(kh-kop.length*14)/2+10;for(const[s,z,b]of kop){teks(s,PW/2,ky,{z,b,al:'c',m:W-2*sisi});ky+=14}
-  y+=kh+26;teks('LAPORAN OPNAME LAPANGAN',PW/2,y,{z:15,b:true,al:'c'});y+=20;
-  const info=[['Satuan kerja',S.satker],['PPK',S.ppk],['Nomor kontrak',S.kontrak],['Penyedia jasa',S.pj],['Konsultan supervisi',S.kons],...(o.jenis==='vendor'?[['Vendor',o.vendor],['PJ vendor',o.wakil]]:[['Wakil owner',o.hadirOwner],['Wakil konsultan',o.hadirKons]]),['Item pekerjaan',NI],['Tanggal opname',tgl(o.tanggal)],['Lokasi',rentang],['Metode hitung',bd?'Per bidang, jumlah × panjang × lebar':METODE[o.metode].replace(' x ',' × ')],['Lebar yang dihitung',bd?'':o.bagian.filter(b=>b.hitung).map(b=>b.nama).join(' + ')],['Tidak dihitung',bd?'':o.bagian.filter(b=>!b.hitung).map(b=>b.nama).join(', ')],['Catatan',o.catatan]].filter(r=>r[1]);
+  lembar(false);
+  if(logo.some(Boolean)){const lw=132,lh=70;logo.forEach((l,i)=>{if(l)taruh(l,M+i*(W-lw)/2,y,lw,lh)});y+=lh+10;garis(M,y,PW-MR,y,1.4,HITAM);y+=2.5;garis(M,y,PW-MR,y,.5,HITAM)}
+  y+=24;teks('LAPORAN OPNAME LAPANGAN',CX,y,{z:16,b:true,al:'c'});y+=4;for(const t of bungkus(S.proyek,11,W-60,true)){y+=14;teks(t,CX,y,{z:11,b:true,al:'c'})}if(S.prov){y+=13;teks(S.prov,CX,y,{z:9.5,al:'c',m:W-60})}y+=22;
+  const info=[['Satuan kerja',S.satker],['PPK',S.ppk],['Nomor kontrak',S.kontrak],['Penyedia jasa',S.pj],['Konsultan supervisi',S.kons],...(o.jenis==='vendor'?[['Vendor',o.vendor],['PJ vendor',o.wakil]]:[['Wakil owner',o.hadirOwner],['Wakil konsultan',o.hadirKons]]),['Item pekerjaan',NI],['Tanggal opname',tgl(o.tanggal)],['Lokasi',rentang],['Catatan',o.catatan]].filter(r=>r[1]);
   for(const[k,v]of info){const L=bungkus(v,9.5,W-130);teks(k,M,y,{z:9.5,c:'#566079'});teks(':',M+112,y,{z:9.5});L.forEach((s,i)=>teks(s,M+122,y+i*12,{z:9.5}));y+=L.length*12+1.5}
   y+=6;const kol=[...(bd?[['Jumlah bidang diukur',String(T.length)],['Lokasi',rentang]]:[['Panjang terpasang',f2(h.panjang)+' m'],['Lebar rata-rata',f2(bulat(h.rata,2))+' m'],['Jumlah STA diukur',String(T.length)]]),['VOLUME OPNAME',f2(h.total)+' m²']],kw=W/kol.length;
   kol.forEach(([a,b],i)=>{const ak=i===kol.length-1;kotak(M+i*kw,y,kw,42,ak?'#e5ebfb':null,HITAM,.8);teks(a,M+i*kw+8,y+14,{z:8,c:'#566079',b:ak});teks(b,M+i*kw+8,y+32,{z:13,b:true,m:kw-14})});y+=42;
@@ -338,23 +336,23 @@ async function buatPDF(o,S,fotos){
   const tH=brs.reduce((s,g)=>s+ukur(g).h,0),dh=Math.min(96,batas-y-tH-46);
   if(!bd&&dh>=60){y+=18;teks('Denah material terpasang (skematis, tidak berskala)',M,y,{z:8.5,b:true});y+=6;kotak(M,y,W,dh);gambar(denah(o,h,W,dh),M,y);y+=dh}
   if(y+16+tH>batas)hal('Pengesahan');else y=Math.max(y+16,Math.min(y+50,batas-tH));
-  for(const g of brs){const{a,h:rh}=ukur(g);if(y+rh>batas)hal('Pengesahan (lanjutan)');const w=brs.length>1||g.length>2?W/3:W/Math.max(2,g.length),x0=(PW-w*g.length)/2;g.forEach((p,i)=>{const cx=x0+w*(i+.5),m=w-12;
+  for(const g of brs){const{a,h:rh}=ukur(g);if(y+rh>batas)hal('Pengesahan (lanjutan)');const w=brs.length>1||g.length>2?W/3:W/Math.max(2,g.length),x0=CX-w*g.length/2;g.forEach((p,i)=>{const cx=x0+w*(i+.5),m=w-12;
       p.A.forEach((s,k)=>teks(s,cx,y+8+k*11,{z:9,al:'c',m,b:k>0&&k===p.A.length-1}));const yn=y+a*11+52;
       const n=p.nama;if(n){teks(n,cx,yn,{z:9.5,b:true,al:'c',m});let z=9.5;while(z>5.5&&lebarT(n,z,true)>m)z-=.25;const q=Math.min(m,lebarT(n,z,true));garis(cx-q/2,yn+2.5,cx+q/2,yn+2.5,.6,HITAM)}else teks('(.......................................)',cx,yn,{z:9.5,al:'c',m});
       p.Z.forEach((s,k)=>teks(s,cx,yn+12+k*10.5,{z:8.5,al:'c',m}));
       if(p.im){const t=o.tanda[p.id];taruh(p.im,cx-55,y+a*11+1,110,40);teks(t.tersimpan?`Ttd tersimpan ${t.tersimpan}, dipakai ${t.jam}`:'Ttd langsung '+t.jam,cx,yn+11+p.Z.length*10.5,{z:6.5,al:'c',c:'#566079',m})}});y+=rh}
   // --- Sketsa
-  if(T.length){const maks=bd?0:skalaSketsa(o),cw=W/2,ch=98;let i=0;
+  if(T.length){const maks=bd?0:skalaSketsa(o),cw=W/2,ch=(batas-MT-46)/7;let i=0;
     for(const t of T){if(i%14===0){hal('Sketsa Hasil Ukur');
         teks(bd?'Satuan meter. Angka di kanan = jumlah. Sketsa tidak berskala.':`Satuan meter. ${o.bagian.some(b=>b.tipe==='lipatan')?'Garis atas = lipatan, garis bawah = hamparan.':''}${o.bagian.some(b=>!b.hitung)?' Garis abu-abu = tidak masuk hitungan.':''} Sketsa tidak berskala.`,M,y,{z:8,c:'#566079'});y+=8}
       const n=i%14,x=M+(n%2)*cw,yy=y+Math.floor(n/2)*ch;kotak(x,yy,cw,ch);teks((bd?`${i+1}. `:'')+labelSta(t),x+7,yy+13,{z:9.5,b:true,m:cw-90});
       teks(ketUkur(o,t),x+cw-7,yy+13,{z:8,al:'r'});gambar(bd?sketsaBidang(t,cw,ch-14):sketsa(o,t,cw,ch-14,maks),x,yy+8);const kt=[t.urai,t.cat].filter(Boolean).join(', ');
       if(kt)teks(kt,x+7,yy+ch-5,{z:7.5,c:'#566079',m:cw-14});i++}}
   // --- Tabel
-  function tabel(judul,kolom,data,kaki){const rh=16;let hd=()=>{kotak(M,y,W,rh+4,'#e5ebfb',null);let x=M;for(const k of kolom){teks(k.j,k.al==='l'?x+5:k.al==='c'?x+k.w/2:x+k.w-5,y+13,{z:8,b:true,al:k.al||'r',m:k.w-8});x+=k.w}garis(M,y,PW-M,y,.8,HITAM);y+=rh+4;garis(M,y,PW-M,y,.8,HITAM)};
+  function tabel(judul,kolom,data,kaki){const rh=16;let hd=()=>{kotak(M,y,W,rh+4,'#e5ebfb',null);let x=M;for(const k of kolom){teks(k.j,k.al==='l'?x+5:k.al==='c'?x+k.w/2:x+k.w-5,y+13,{z:8,b:true,al:k.al||'r',m:k.w-8});x+=k.w}garis(M,y,PW-MR,y,.8,HITAM);y+=rh+4;garis(M,y,PW-MR,y,.8,HITAM)};
     if(y+90>batas)hal(judul);else{}hd();
-    data.forEach((r,ri)=>{const jd=r.judul||(r.length>kolom.length?r[kolom.length]:'');if(jd){if(y+rh*2>batas-rh){hal(judul+' (lanjutan)');hd()}kotak(M,y,W,rh-2,'#f1f3f8',null);teks(jd,M+5,y+10.5,{z:8.5,b:true});y+=rh-2;garis(M,y,PW-M,y,.4)}if(y+rh>batas-(ri===data.length-1&&kaki?rh+6:0)){hal(judul+' (lanjutan)');hd()}let x=M;kolom.forEach((k,i)=>{teks(r[i],k.al==='l'?x+5:k.al==='c'?x+k.w/2:x+k.w-5,y+11.5,{z:8.5,al:k.al||'r',m:k.w-8,c:r.c||HITAM});x+=k.w});y+=rh;garis(M,y,PW-M,y,.4)});
-    if(kaki){kotak(M,y,W,rh+6,'#fff3a8',null);teks(kaki[0],M+5,y+15,{z:10,b:true});teks(kaki[1],PW-M-5,y+15,{z:10.5,b:true,al:'r'});y+=rh+6;garis(M,y,PW-M,y,.8,HITAM)}}
+    data.forEach((r,ri)=>{const jd=r.judul||(r.length>kolom.length?r[kolom.length]:'');if(jd){if(y+rh*2>batas-rh){hal(judul+' (lanjutan)');hd()}kotak(M,y,W,rh-2,'#f1f3f8',null);teks(jd,M+5,y+10.5,{z:8.5,b:true});y+=rh-2;garis(M,y,PW-MR,y,.4)}if(y+rh>batas-(ri===data.length-1&&kaki?rh+6:0)){hal(judul+' (lanjutan)');hd()}let x=M;kolom.forEach((k,i)=>{teks(r[i],k.al==='l'?x+5:k.al==='c'?x+k.w/2:x+k.w-5,y+11.5,{z:8.5,al:k.al||'r',m:k.w-8,c:r.c||HITAM});x+=k.w});y+=rh;garis(M,y,PW-MR,y,.4)});
+    if(kaki){kotak(M,y,W,rh+6,'#fff3a8',null);teks(kaki[0],M+5,y+15,{z:10,b:true});teks(kaki[1],PW-MR-5,y+15,{z:10.5,b:true,al:'r'});y+=rh+6;garis(M,y,PW-MR,y,.8,HITAM)}}
   if(T.length&&bd){hal('Data Ukur dan Perhitungan');teks(RB,M,y,{z:8.5});y+=8;
     tabel('Data Ukur dan Perhitungan',[{j:'No',w:24,al:'c'},{j:'STA',w:80,al:'l'},{j:'Uraian',w:W-24-80-40-46-40-104-62,al:'l'},{j:'Jumlah',w:40},{j:'Panjang',w:46},{j:'Lebar',w:40},{j:'Perhitungan',w:104},{j:'Volume (m²)',w:62}],
       h.baris.map((b,i)=>[String(i+1),labelSta(b.t).slice(4),[b.t.urai,b.t.cat].filter(Boolean).join(', '),String(b.t.n),b.t.bentuk==='luas'?'-':f2(b.t.p),b.t.bentuk==='luas'?'-':f2(b.t.l),b.rumus,f2(b.vol)]),['TOTAL VOLUME OPNAME',f2(h.total)+' m²']);
@@ -370,16 +368,20 @@ async function buatPDF(o,S,fotos){
     y+=11;teks('Volume tiap ruas STA dibulatkan dua desimal, total adalah jumlah angka yang tercetak.',M,y,{z:7.5,c:'#566079'})}
   // --- Dokumentasi
   const urutan=new Map(T.map((t,i)=>[t.id,i])),ft=fotos.filter(f=>f.jenis==='foto'&&urutan.has(f.titik)).sort((a,b)=>urutan.get(a.titik)-urutan.get(b.titik)||a.waktu-b.waktu);
-  let n=0;for(const f of ft){if(n%6===0)hal('Dokumentasi Lapangan');const cw=(W-12)/2,ch=(batas-M-34)/3,x=M+(n%6%2)*(cw+12),yy=y+Math.floor(n%6/2)*ch,t=isi(o).find(t=>t.id===f.titik);
+  let n=0;for(const f of ft){if(n%6===0)hal('Dokumentasi Lapangan');const cw=(W-12)/2,ch=(batas-MT-38)/3,x=M+(n%6%2)*(cw+12),yy=y+Math.floor(n%6/2)*ch,t=isi(o).find(t=>t.id===f.titik);
     const im=await D.embedJpg(await(await stempel(o,S,f)).arrayBuffer()),ih=ch-50;kotak(x,yy,cw,ch-8);taruh(im,x+4,yy+4,cw-8,ih-4);garis(x,yy+ih+4,x+cw,yy+ih+4);
     teks(labelSta(t),x+6,yy+ih+16,{z:9.5,b:true});teks(ketUkur(o,t),x+cw-6,yy+ih+16,{z:8.5,al:'r'});
     teks(t.urai||NI,x+6,yy+ih+27,{z:8.5,m:cw-12});
     n++}
   // --- Coretan
   for(const f of fotos.filter(f=>f.jenis==='coretan').sort((a,b)=>a.waktu-b.waktu)){const by=await f.blob.arrayBuffer();
-    if(f.blob.type==='application/pdf'){const A=await PDFDocument.load(by);for(const p of await D.copyPages(A,A.getPageIndices()))D.addPage(p)}
-    else{hal('Lampiran: Catatan Asli Lapangan');taruh(await D.embedJpg(by),M,y,W,batas-y)}}
-  const semua=D.getPages();semua.forEach((p,i)=>{if(!milik.includes(p))return;P=p;garis(M,PH-M-8,PW-M,PH-M-8,.5);teks(`Opname ${NI}`,M,PH-M+4,{z:7.5,c:'#566079',m:330});teks(`Halaman ${i+1} dari ${semua.length}`,PW-M,PH-M+4,{z:7.5,al:'r',c:'#566079'})});
+    if(f.blob.type==='application/pdf'){const A=await PDFDocument.load(by);for(const n of A.getPageIndices()){const a=A.getPage(n),rot=((a.getRotation().angle%360)+360)%360;
+        if(a.node.Annots()?.size()){const[p]=await D.copyPages(A,[n]);D.addPage(p);continue} // anotasi hilang kalau diperkecil, jadi lembar ini dibiarkan asli
+        const c=a.getCropBox(),tid=rot%180!==0,w=tid?c.height:c.width,h=tid?c.width:c.height;hal('Lampiran: Catatan Asli Lapangan',w>h);
+        const e=await D.embedPage(a,{left:c.x,bottom:c.y,right:c.x+c.width,top:c.y+c.height}),k=Math.min(W/w,(batas-y)/h),X=M+(W-w*k)/2,Y=PH-y-h*k;
+        P.drawPage(e,{x:X+(rot===180||rot===270?w*k:0),y:Y+(rot===90||rot===180?h*k:0),xScale:k,yScale:k,rotate:PDFLib.degrees(-rot)})}}
+    else{const im=await D.embedJpg(by);hal('Lampiran: Catatan Asli Lapangan',im.width>im.height);taruh(im,M,y,W,batas-y)}}
+  const semua=D.getPages();semua.forEach((p,i)=>{if(!milik.has(p))return;P=p;const ld=milik.get(p);[PW,PH]=ld?[841.89,595.28]:[595.28,841.89];M=(ld?.5:1.5)*cm;garis(M,PH-MB-12,PW-MR,PH-MB-12,.5);teks(`Opname ${NI}`,M,PH-MB-2.5,{z:7.5,c:'#566079',m:330});teks(`Halaman ${i+1} dari ${semua.length}`,PW-MR,PH-MB-2.5,{z:7.5,al:'r',c:'#566079'})});
   D.setTitle(aman(`Laporan Opname ${NI} ${rentang}`));
   return new Blob([await D.save()],{type:'application/pdf'})}
 // ===== DATA PROYEK, PILIH ITEM, PENGATURAN ITEM =====
@@ -518,19 +520,24 @@ const KT={
   async hapustanda(b){if(await tanya('Hapus tanda tangan ini?','Yang bersangkutan harus tanda tangan lagi.',[['Batal','0'],['Hapus','1','d']])!=='1')return;delete O.tanda[b.dataset.i];simpan();gambarUlang()}};
 // ===== STEMPEL FOTO =====
 // Foto asli tetap bersih. Stempel digambar saat dilihat, disimpan atau dicetak, jadi ikut benar kalau STA diperbaiki.
-const LG=new Map;const muatLogo=async u=>{if(!LG.has(u)){const i=new Image;i.src=u;await i.decode();LG.set(u,i)}return LG.get(u)};
+// Logo dirapikan sekali: latar putih di pinggir dibuat transparan dan tepi kosong dipotong, supaya tiga logo tampil seukuran
+const LG=new Map;async function muatLogo(u){if(LG.has(u))return LG.get(u);const i=new Image;i.src=u;await i.decode();const W=i.naturalWidth,H=i.naturalHeight,c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(i,0,0);
+  const D=x.getImageData(0,0,W,H),d=D.data,kena=new Uint8Array(W*H),Q=[],coba=p=>{if(kena[p])return;const k=p*4;if(d[k+3]<16||(d[k]>238&&d[k+1]>238&&d[k+2]>238)){kena[p]=1;Q.push(p)}};
+  for(let a=0;a<W;a++){coba(a);coba((H-1)*W+a)}for(let b=0;b<H;b++){coba(b*W);coba(b*W+W-1)}
+  while(Q.length){const p=Q.pop(),a=p%W;d[p*4+3]=0;if(a)coba(p-1);if(a<W-1)coba(p+1);if(p>=W)coba(p-W);if(p<W*(H-1))coba(p+W)}
+  let x0=W,y0=H,x1=-1,y1=-1;for(let p=0;p<W*H;p++)if(d[p*4+3]>15){const a=p%W,b=(p-a)/W;if(a<x0)x0=a;if(a>x1)x1=a;if(b<y0)y0=b;if(b>y1)y1=b}
+  let o=c;if(x1>=x0){x.putImageData(D,0,0);o=document.createElement('canvas');o.width=x1-x0+1;o.height=y1-y0+1;o.getContext('2d').drawImage(c,-x0,-y0)}LG.set(u,o);return o}
 function isiStempel(o,S,f){const t=isi(o).find(t=>t.id===f.titik);return[[S.proyek,1],[namaItem(o),0],[t?labelSta(t)+(t.urai?', '+t.urai:''):'',1],[f.gps?`${f.gps[0].toFixed(6)}, ${f.gps[1].toFixed(6)} (±${Math.round(f.gps[2])} m)`:'',0]].filter(x=>x[0])}
 async function stempel(o,S,f){const im=await createImageBitmap(f.blob),W=im.width,H=im.height,c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.drawImage(im,0,0);im.close();
   // ukuran huruf mengikuti kotak foto di PDF supaya tetap terbaca setelah dicetak
-  let z=6.6/Math.min(246/W,185/H);const p=z*.8,maks=Math.min(W*.8,z*34);let L;
+  let z=5.3/Math.min(255/W,200/H);const p=z*.8,maks=Math.min(W*.8,z*40);let L;
   const susun=()=>{L=[];for(const[s,b]of isiStempel(o,S,f)){x.font=`${b?'bold ':''}${z}px Arial,"Liberation Sans",sans-serif`;let k='';for(const q of s.split(' ')){const j=k?k+' '+q:q;if(k&&x.measureText(j).width>maks){L.push([k,b]);k=q}else k=j}L.push([k,b])}};
   susun();while(L.length*z*1.28>H*.5&&z>8){z*=.92;susun()}
   let lb=0;for(const[s,b]of L){x.font=`${b?'bold ':''}${z}px Arial,"Liberation Sans",sans-serif`;lb=Math.max(lb,x.measureText(s).width)}
   const h=L.length*z*1.28+p*1.4;x.fillStyle='rgba(12,18,34,.62)';x.fillRect(0,H-h,Math.min(W,lb+p*2.4),h);x.textBaseline='alphabetic';x.fillStyle='#fff';
   L.forEach(([s,b],i)=>{x.font=`${b?'bold ':''}${z}px Arial,"Liberation Sans",sans-serif`;x.fillText(s,p,H-h+p*.7+z*(1+i*1.28))});
   const lg=[];for(let i=0;i<3;i++)if(S.logoStempel[i]&&S.logo[i])try{lg.push(await muatLogo(S.logo[i]))}catch{}
-  if(lg.length){const q=p*.6,tm=H*(lg.length>1?.13:.16),lm=W*(lg.length>1?.62/lg.length:.24)-q,U=lg.map(g=>{const k=Math.min(lm/g.naturalWidth,tm/g.naturalHeight);return[g,g.naturalWidth*k,g.naturalHeight*k]}),a=U.reduce((s,u)=>s+u[1]+q,q),b=Math.max(...U.map(u=>u[2]));
-    x.fillStyle='rgba(255,255,255,.86)';x.fillRect(W-a-p,p,a,b+q*2);let X=W-a-p+q;for(const[g,w,h]of U){x.drawImage(g,X,p+q+(b-h)/2,w,h);X+=w+q}}
+  if(lg.length){const sela=p*1.2,tm=H*.2,lm=lg.length>1?(W*.7-sela*(lg.length-1))/lg.length:W*.32;let X=W-p*1.2;for(const g of lg.reverse()){const k=Math.min(lm/g.width,tm/g.height),w=g.width*k,h=g.height*k;X-=w;x.drawImage(g,X,p*1.2+(tm-h)/2*(lg.length>1),w,h);X-=sela}}
   return new Promise(y=>c.toBlob(y,'image/jpeg',.88))}
 const namaFoto=(f,o)=>{const t=isi(o).find(t=>t.id===f.titik);return nama(`${t?labelSta(t).replace(/\+/g,'.'):'Tanpa STA'} ${o.item} ${f.id.slice(-4)}`)+'.jpg'};
 const KS={async lihatfoto(b){const f=FT.find(f=>f.id===b.dataset.i),o=O,bl=await stempel(o,S,f),u=lihat(bl),d=document.createElement('dialog');d.className='lf';
